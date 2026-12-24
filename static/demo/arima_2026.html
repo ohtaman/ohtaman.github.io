@@ -1,0 +1,1657 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>競馬ポートフォリオ最適化（WaSHI）</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --border: #dcdfe4;
+      --text: #1c2026;
+      --muted: #5a6270;
+      --accent: #1a56db;
+      --accent-hover: #1444b0;
+      --err-bg: #fef2f2;
+      --err-fg: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      letter-spacing: -0.01em;
+    }
+    .lead {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .row-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+    label.title {
+      font-weight: 600;
+      font-size: 13.5px;
+    }
+    .hint {
+      margin: 4px 0 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    textarea {
+      width: 100%;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.45;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      resize: vertical;
+      color: var(--text);
+      background: #fff;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .field .help {
+      margin: 4px 0 0;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .field input[type="number"],
+    select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 13.5px;
+      background: #fff;
+      color: var(--text);
+    }
+    .checks {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    button:hover { background: #f1f3f5; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      font-size: 14px;
+      padding: 9px 22px;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .summary {
+      font-size: 13.5px;
+      padding: 10px 12px;
+      background: #f0f4ff;
+      border: 1px solid #c7d7fe;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+    }
+    .summary strong { font-variant-numeric: tabular-nums; }
+    .error {
+      background: var(--err-bg);
+      color: var(--err-fg);
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    th, td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      white-space: nowrap;
+    }
+    th:first-child, td:first-child,
+    th:nth-child(2), td:nth-child(2) {
+      text-align: left;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12px;
+    }
+    footer {
+      margin-top: 16px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>競馬ポートフォリオ最適化</h1>
+    <p class="lead">
+      学習済みの NumPyro 事後サンプルと <code>@ohtaman/washi</code> の HiGHS WebAssembly で、ブラウザだけで100円単位の資金配分を計算します。中央競馬のどのレースでも使えます。
+    </p>
+
+    <section class="card">
+      <div class="row-head">
+        <label class="title" for="oddsInput">1. 市場オッズ</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="horizonSelect" aria-label="オッズの取得時点" style="width:auto;">
+            <option value="30">発走30分前</option>
+            <option value="15" selected>発走15分前</option>
+            <option value="5">発走5分前</option>
+            <option value="0">確定</option>
+          </select>
+          <button type="button" id="loadDemoBtn">デモ16頭レースを読込</button>
+        </div>
+      </div>
+      <p class="hint">JRA公式・netkeiba の<strong>単勝・複勝表</strong>や各券種の<strong>人気順オッズ表</strong>をそのままコピー＆ペーストできます（<code>単勝 1 3.4</code> のような手入力も可）。全頭の単勝オッズが必須で、他券種は貼り付けた組合せだけが購入候補になります。</p>
+      <textarea id="oddsInput" rows="10" placeholder="JRA公式・netkeiba の表をそのまま貼り付け&#10;または 単勝 1 3.4 のように手入力"></textarea>
+      <p class="hint" id="parseStatus" style="margin:6px 0 0;min-height:1.2em;"></p>
+    </section>
+
+    <section class="card">
+      <label class="title" for="customProbInput">2. 自分の予測勝率（任意）</label>
+      <p class="hint">空欄なら市場の単勝オッズから推定します。<code>馬番 勝率%</code>（例: <code>1 28%</code>）を入力すると、その1着勝率を固定し、2・3着への展開だけ NumPyro の事後サンプルを使います。</p>
+      <textarea id="customProbInput" rows="3" placeholder="空欄のままで市場オッズベースになります"></textarea>
+    </section>
+
+    <section class="card">
+      <div class="row-head" style="margin-bottom:10px;">
+        <span class="title">3. 最適化の条件</span>
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label for="budgetInput">予算（円）</label>
+          <input id="budgetInput" type="number" min="100" step="100" value="50000" />
+          <p class="help">このレースで使う投資額の上限。</p>
+        </div>
+        <div class="field">
+          <label for="maxStakeInput">1通り上限（円）</label>
+          <input id="maxStakeInput" type="number" min="100" step="100" value="20000" />
+          <p class="help">馬券1通りあたりに賭けられる上限金額。</p>
+        </div>
+        <div class="field">
+          <label for="minWinProbInput">最低元本回収確率（%）</label>
+          <input id="minWinProbInput" type="number" min="0" max="100" step="5" value="50" />
+          <p class="help">払戻合計が投資総額以上（損しない）になる確率の下限。</p>
+        </div>
+        <div class="field">
+          <label for="uncLambdaInput">推定誤差ペナルティ</label>
+          <input id="uncLambdaInput" type="number" min="0" step="0.1" value="0.3" />
+          <p class="help">大きいほど、推定のブレが大きい三連単などを避けて堅い券種に寄る。</p>
+        </div>
+        <div class="field">
+          <label for="ticketPenaltyInput">組合せ数ペナルティ（円/通り）</label>
+          <input id="ticketPenaltyInput" type="number" min="0" step="100" value="100" />
+          <p class="help">大きいほど、買う通り数が少なくシンプルに絞られる。</p>
+        </div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="spendAllCheck" checked /> 予算を使い切る</label>
+        <span class="hint" style="margin:0;">（市場オッズ基準では期待値が負になりやすいため通常はON）</span>
+      </div>
+      <button type="button" id="solveBtn" class="primary">最適化する</button>
+    </section>
+
+    <section class="card hidden" id="resultCard">
+      <div id="errorBox" class="error hidden"></div>
+      <div id="summaryBox" class="summary hidden"></div>
+      <div class="table-wrap" id="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>券種</th>
+              <th>組番</th>
+              <th>オッズ</th>
+              <th>推定確率</th>
+              <th>期待値</th>
+              <th>購入金額</th>
+            </tr>
+          </thead>
+          <tbody id="resultBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      計算基盤: <code>@ohtaman/washi@0.10.0</code> + HiGHS WebAssembly
+    </footer>
+  </main>
+
+  <script type="module">
+    import * as washi from "https://cdn.jsdelivr.net/npm/@ohtaman/washi@0.10.0/dist/washi.js";
+
+    const POSTERIOR_SAMPLES = {"beta1":[1.0088,0.9616,0.9939,0.9868,0.9823,1.0272,0.959,0.9732,0.998,0.9438,0.9634,0.9453,1.0006,0.99,1.0576,1.0233,0.9414,0.9919,1.0526,1.053,0.9689,1.0325,0.9872,1.0362,1.0032,0.9429,0.9942,0.9971,1.0334,1.0436,1.0456,1.0477,1.0557,0.9555,0.9501,1.0403,0.9912,1.0208,1.0023,1.0165,1.0388,1.0368,1.0032,1.0578,0.9576,0.9442,1.0285,1.0081,0.9622,1.0453,0.9911,1.0013,1.0233,1.0216,0.9821,1.0144,0.9744,0.9443,0.9822,0.9706,0.971,1.0219,1.0108,1.0007,1.0369,0.9979,0.9466,0.9865,1.0071,0.9384,1.0276,1.0422,0.979,0.9851,0.9924,1.0384,1.0143,1.0331,1.0114,1.0401,1.0089,0.9718,1.0223,0.9979,1.0131,0.9625,1.0096,1.0073,0.9727,1.0529,0.9663,0.9574,0.9818,1.0203,1.0046,0.9493,0.9326,0.9906,1.0377,1.0099,0.9932,1.0341,0.9801,0.9674,1.0054,1.0268,0.998,0.9652,0.9974,0.9434,0.9674,0.9715,1.0368,1.0393,1.0218,1.0217,0.9423,1.0033,0.9534,1.0169,1.0267,0.9633,1.0047,1.0285,1.0033,0.972,1.0034,1.0025,0.9867,1.0803,0.9873,0.9956,1.0228,1.051,1.0236,1.0549,0.987,0.9704,0.9747,1.065,0.9742,0.9758,0.9789,1.0524,0.9727,1.0502,1.0155,1.014,0.9687,0.9677,1.0683,0.9788,0.9165,0.9816,1.007,0.9695,1.0134,0.9756,1.0316,0.9513,1.0314,0.9578,1.0015,1.0179,1.0051,1.0961,1.013,0.9758,1.0515,1.0505,0.9839,1.0486,0.9662,0.9921,1.0274,0.9776,1.1024,0.964,1.0164,0.9844,0.9985,0.9812,1.0085,1.0004,1.0369,1.0232,0.9956,1.0159,1.0149,1.026,1.0057,0.9649,0.9759,1.0239,0.9977,0.983,0.9731,0.977,1.0219,1.0251,0.9759,0.9804,1.0456,0.9614,1.0205,0.9692,1.0231,0.9947,0.9343,0.9585,0.9552,0.9809,0.998,0.9636,1.0073,1.0071,0.9835,1.0191,1.0333,0.9917,0.9396,1.0025,0.9952,0.9816,0.9809,1.0042,1.0016,0.974,0.9563,1.0214,0.9605,0.96,1.0785,0.9486,1.0187,1.0077,0.8781,1.0187,1.015,0.9925,1.0047,1.0337,0.9662,1.0502,1.0119,0.9968,0.9652,1.0254,0.9566,0.9724,1.0476,0.9821,0.9729,0.981,1.0274,0.9939,1.0521,1.0099,0.948,0.9941,0.9648,1.0067,1.0131,0.9742,0.9789,1.0728,1.0152,0.9754,0.9962,0.9525,0.9704,0.9783,1.0374,1.0228,0.9573,0.9342,0.9756,1.0056,0.9959,1.0154,1.0485,0.9545,0.9811,1.0587,1.0062,0.9654,1.0014,1.0145,0.9952,1.0129,1.0041,1.0499,1.0223,1.0576,0.9651,1.0283,1.0322,1.039,0.9944,0.9618,1.0102,0.988,1.0377,0.9957,1.0464,1.0192,0.9726,1.0082,1.0337,0.995,1.0128,1.0224,1.0817,1.0416,1.042,1.0149,1.0044,0.9869,0.9536,1.0249,0.9849,0.9778,1.0028,1.0343,0.9821,0.9772,0.9709,1.0422,0.9716,0.9982,0.9589,0.9641,1.0956,0.9833,1.0004,0.9663,1.0118,0.9526,0.9301,1.007,0.9694,0.9898,1.0569,1.0017,1.0068,1.0509,1.0207,1.0554,0.9668,0.9801,1.0171,0.9789,1.0285,0.9955,1.012,0.9676,0.9467,0.9971,1.0313,1.0345,1.011,0.997,0.9564,1.0573,1.0484,0.9457,0.9935,1.0194,0.9962,0.9615,0.9821,0.9716,0.9886,1.0212,0.9889,0.9835,1.0099,0.9905,0.9704,1.0241,0.9991,1.0293,1.0358,0.9755,0.9465,1.001,0.975,1.0116,0.9895,0.9996,1.021,1.0307,0.9221,0.9886,1.0462,1.013,0.9897,1.03,0.967,0.9878],"gamma2":[0.9,0.9318,0.8848,0.9253,0.8426,0.9246,0.9514,0.9051,0.8774,0.8632,0.9507,0.9069,0.9553,0.9243,0.9564,0.8925,0.872,0.9602,0.9323,0.9079,0.9391,0.8793,0.9088,0.8786,0.8174,0.9294,0.8611,0.8971,0.8968,0.9101,0.8912,0.8991,0.9356,0.8949,0.8535,0.8341,0.8699,0.9106,0.8576,0.8609,0.8904,0.8721,0.939,0.9602,0.9285,0.9159,0.965,0.9161,0.8828,0.933,0.8914,0.9131,0.8447,0.9027,0.8522,0.9786,0.9031,0.8695,0.9763,0.9168,0.9001,0.88,0.9122,0.8794,0.9075,0.8933,0.9206,0.9428,0.8515,0.8387,0.9264,0.9269,0.9453,0.8786,0.8896,0.9226,0.8372,0.9203,0.9065,0.8213,0.9183,0.9051,0.8788,0.8831,0.9065,0.9055,0.9302,0.9339,0.8596,0.9047,0.8934,0.9487,0.9101,0.8817,0.926,0.8852,0.9306,0.8238,0.9257,0.9081,0.9113,0.8778,0.9184,0.9162,0.8386,0.8491,0.9248,0.918,0.9228,0.9006,0.9345,0.8973,0.9067,0.9154,0.9043,0.9482,0.8614,0.8865,0.8961,0.8698,0.9501,0.9322,0.9191,0.954,0.8697,0.8839,0.9123,0.9418,0.9787,0.9384,0.8796,0.8527,0.8891,0.8973,0.9261,0.9534,0.9447,0.8983,0.8595,0.8822,0.894,0.892,0.8857,0.9085,0.9274,0.9536,0.9145,0.8977,0.9513,0.9008,0.9381,0.8842,0.8731,0.8891,0.9203,0.9136,0.8844,0.853,0.9445,0.9408,0.9851,0.9199,0.9601,0.8865,0.8743,0.8969,0.8906,0.9572,0.9559,0.8657,0.9659,0.8944,0.9148,0.8742,0.9129,0.8958,0.9033,0.921,0.9334,0.8658,0.8816,0.842,0.8014,0.8514,0.9036,0.9238,0.8816,0.8936,0.8913,0.9026,0.8544,0.8933,0.8641,0.9089,0.8852,0.9317,0.921,0.8725,0.9044,0.9153,0.9659,0.8378,0.8977,0.9263,0.9289,0.9121,0.8479,0.8933,0.8787,0.9331,0.8904,0.8971,0.9809,0.919,0.9349,0.9365,0.9246,0.9006,0.9198,0.9336,0.9041,0.8703,0.9207,0.8746,0.8835,0.8969,0.8773,0.8998,0.891,0.9494,0.9396,0.8932,0.9015,0.9158,0.9314,0.9059,0.9493,0.8446,0.936,0.9552,0.8683,0.9282,0.8826,0.9687,0.8626,0.9294,0.8833,0.8374,0.9283,0.9129,0.8695,0.9039,0.9241,0.9002,0.938,0.8687,0.9151,0.9153,0.9048,0.875,0.914,0.8828,0.8944,0.8825,0.8862,0.9019,0.9363,0.9166,0.8904,0.9437,0.8736,0.9024,0.8667,0.9568,0.9991,0.9397,0.9317,0.8683,0.9282,0.8856,0.9357,0.8868,0.9447,0.8758,0.8837,0.8307,0.9427,0.9295,0.8669,0.8581,0.8921,0.8929,0.9505,0.9446,0.8787,0.8541,0.8605,0.8939,0.8888,0.8973,0.954,0.9743,0.8689,0.9112,0.9328,0.9355,0.9097,0.8883,0.9134,0.8582,0.892,0.9773,0.8607,0.9265,0.8755,0.8555,0.8956,0.8974,0.9061,0.9209,0.9192,0.9261,0.9472,0.8941,0.96,0.8198,0.9077,0.8897,0.9156,0.8911,0.9052,0.9594,0.9536,0.9137,0.9323,0.9273,0.917,0.8858,0.9065,0.9048,0.8554,0.8889,0.8835,0.8499,0.8875,0.9091,0.9093,0.8853,0.8651,0.9136,0.8757,0.9252,0.9122,0.88,0.9328,0.9657,0.8648,0.8685,0.9664,0.885,0.9155,0.8952,0.9311,0.9014,0.9334,0.9272,0.9209,0.9188,0.88,0.8768,0.8843,0.8909,0.8713,0.8867,0.9251,0.8621,0.9271,0.9043,0.8991,0.9668,0.8886,0.9423,0.9031,0.9298,0.9409,0.8786,0.9159,0.9073,0.9664,0.8699,0.8978,0.9296,0.8274,0.8177,0.8907,0.9246,0.9526,0.9352,0.8503,0.9375],"gamma3":[0.8473,0.8761,0.8189,0.797,0.8271,0.8976,0.8116,0.8595,0.825,0.8133,0.8725,0.8503,0.7981,0.8684,0.8247,0.816,0.8638,0.7986,0.8752,0.7743,0.7749,0.8204,0.8618,0.8173,0.8594,0.8379,0.8859,0.8585,0.8859,0.806,0.8747,0.8018,0.8232,0.8177,0.7711,0.882,0.8641,0.8041,0.8175,0.8421,0.8149,0.8363,0.8558,0.8383,0.8997,0.8024,0.8003,0.8859,0.7774,0.871,0.8449,0.8091,0.7532,0.801,0.8289,0.8207,0.863,0.8282,0.8782,0.8598,0.7896,0.857,0.8044,0.8331,0.8236,0.8479,0.7821,0.8267,0.8016,0.8419,0.7971,0.8085,0.798,0.8241,0.8907,0.8264,0.8734,0.7763,0.8214,0.886,0.8094,0.8188,0.8369,0.7754,0.8487,0.8455,0.8688,0.782,0.7865,0.8751,0.7865,0.835,0.8202,0.8897,0.8014,0.8147,0.8335,0.8443,0.8467,0.8169,0.8751,0.8174,0.8343,0.8555,0.8111,0.8552,0.8453,0.8486,0.7792,0.8712,0.8356,0.8494,0.8807,0.8501,0.7722,0.8119,0.8194,0.8517,0.826,0.8747,0.8513,0.8048,0.8392,0.879,0.8481,0.8324,0.8134,0.9356,0.8637,0.7954,0.8641,0.865,0.8187,0.8021,0.8662,0.7851,0.819,0.805,0.8424,0.8579,0.8433,0.8775,0.8413,0.8175,0.85,0.787,0.7692,0.7953,0.8731,0.8302,0.8507,0.8589,0.8186,0.8,0.8709,0.8401,0.8088,0.7701,0.8005,0.8635,0.8369,0.8344,0.843,0.779,0.8068,0.8248,0.8011,0.8012,0.8575,0.8028,0.8228,0.8881,0.8501,0.872,0.8548,0.8289,0.8495,0.8647,0.8151,0.8119,0.816,0.8428,0.7818,0.8977,0.8319,0.8232,0.7876,0.8758,0.7937,0.8061,0.789,0.8895,0.8588,0.8301,0.8322,0.8538,0.8608,0.8736,0.8472,0.8797,0.8025,0.8326,0.9133,0.86,0.8732,0.8259,0.8235,0.8481,0.8232,0.8359,0.8608,0.8137,0.7956,0.8402,0.8221,0.8308,0.8127,0.7936,0.8721,0.8506,0.8028,0.8383,0.8298,0.8738,0.8314,0.8086,0.8437,0.7856,0.8685,0.8491,0.8544,0.8012,0.7511,0.7752,0.8864,0.8072,0.7996,0.8739,0.8125,0.8025,0.8519,0.8359,0.8198,0.8179,0.8301,0.8172,0.8186,0.8265,0.8037,0.8452,0.852,0.8075,0.8236,0.8478,0.8136,0.8209,0.787,0.848,0.8455,0.7675,0.8309,0.843,0.7967,0.8287,0.8811,0.7818,0.801,0.8057,0.8458,0.7924,0.8048,0.828,0.8417,0.8131,0.8764,0.8455,0.8658,0.8594,0.8748,0.9287,0.8085,0.8333,0.8534,0.8689,0.8349,0.7971,0.7861,0.8374,0.8481,0.8648,0.8013,0.7926,0.7702,0.824,0.7849,0.8685,0.8143,0.8844,0.8306,0.8765,0.8325,0.8394,0.8479,0.8649,0.8407,0.8051,0.852,0.8351,0.8,0.8903,0.839,0.8316,0.842,0.7994,0.8462,0.8401,0.8081,0.8385,0.7999,0.8364,0.8367,0.8717,0.8213,0.8376,0.843,0.8388,0.8208,0.8423,0.816,0.8092,0.8292,0.8423,0.8009,0.8771,0.8278,0.8706,0.8157,0.7985,0.8225,0.8315,0.8223,0.807,0.8244,0.7974,0.8746,0.832,0.7898,0.8035,0.8022,0.863,0.7859,0.772,0.8188,0.797,0.8561,0.844,0.7783,0.8273,0.8078,0.7741,0.8709,0.8941,0.872,0.8612,0.8564,0.8605,0.8284,0.8111,0.7384,0.8075,0.7984,0.8312,0.8614,0.8218,0.8683,0.8325,0.8399,0.8803,0.8316,0.7984,0.8213,0.8653,0.7799,0.8443,0.7984,0.8432,0.8502,0.8289,0.7848,0.849,0.8561,0.8033,0.8506,0.8832,0.8266,0.7934,0.8556,0.8266,0.8002,0.8419]};
+    const SLIPPAGE_STATS = {"by_horizon_overall":{"5":{"n":8548,"sigma_log_ratio":0.2732},"15":{"n":8548,"sigma_log_ratio":0.3958},"30":{"n":8548,"sigma_log_ratio":0.463}},"by_horizon_tier":{"5":{"fav_lt5":{"n":1127,"sigma_log_ratio":0.1335},"long_20p":{"n":4583,"sigma_log_ratio":0.2835},"mid_5_20":{"n":2838,"sigma_log_ratio":0.201}},"15":{"fav_lt5":{"n":1034,"sigma_log_ratio":0.1808},"long_20p":{"n":4393,"sigma_log_ratio":0.3853},"mid_5_20":{"n":3121,"sigma_log_ratio":0.2815}},"30":{"fav_lt5":{"n":998,"sigma_log_ratio":0.2095},"long_20p":{"n":4241,"sigma_log_ratio":0.4338},"mid_5_20":{"n":3309,"sigma_log_ratio":0.3419}}}};
+    const DEMO_ODDS = "# デモ16頭レース（合成サンプル）\n単勝 1 3.4\n単勝 2 5.2\n単勝 3 6.8\n単勝 4 9.5\n単勝 5 11.0\n単勝 6 14.5\n単勝 7 18.0\n単勝 8 24.0\n単勝 9 29.0\n単勝 10 38.0\n単勝 11 45.0\n単勝 12 62.0\n単勝 13 85.0\n単勝 14 110.0\n単勝 15 150.0\n単勝 16 210.0\n複勝 1 1.4-1.8\n複勝 2 1.8-2.4\n複勝 3 2.1-2.9\n複勝 4 2.7-3.8\n馬連 1-2 8.2\n馬連 1-3 10.6\n馬連 1-4 15.8\n馬連 2-3 14.9\nワイド 1-2 3.5-4.3\nワイド 1-3 4.4-5.6\n三連複 1-2-3 18.4\n三連複 1-2-4 24.2\n三連単 1-2-3 68.5\n三連単 2-1-3 84.0";
+
+    /**
+ * Browser- & Node-compatible Arima Kinen 2026 Bayesian probability & WaSHI MILP engine.
+ * Zero external runtime dependencies except the passed `@ohtaman/washi` module.
+ */
+
+const BET_TYPES = [
+  "tansho",
+  "fukusho",
+  "wakuren",
+  "umaren",
+  "wide",
+  "umatan",
+  "sanrenpuku",
+  "sanrentan",
+];
+
+const BET_LABEL_JP = {
+  tansho: "単勝",
+  fukusho: "複勝",
+  wakuren: "枠連",
+  umaren: "馬連",
+  wide: "ワイド",
+  umatan: "馬単",
+  sanrenpuku: "三連複",
+  sanrentan: "三連単",
+};
+
+const BET_ALIAS = {
+  tansho: "tansho",
+  win: "tansho",
+  "単勝": "tansho",
+  "単": "tansho",
+  fukusho: "fukusho",
+  place: "fukusho",
+  "複勝": "fukusho",
+  "複": "fukusho",
+  wakuren: "wakuren",
+  "枠連": "wakuren",
+  "枠": "wakuren",
+  umaren: "umaren",
+  quinella: "umaren",
+  "馬連": "umaren",
+  wide: "wide",
+  "ワイド": "wide",
+  umatan: "umatan",
+  exacta: "umatan",
+  "馬単": "umatan",
+  sanrenpuku: "sanrenpuku",
+  trio: "sanrenpuku",
+  "三連複": "sanrenpuku",
+  "3連複": "sanrenpuku",
+  sanrentan: "sanrentan",
+  trifecta: "sanrentan",
+  "三連単": "sanrentan",
+  "3連単": "sanrentan",
+};
+
+const UNORDERED_BETS = new Set(["wakuren", "umaren", "wide", "sanrenpuku"]);
+
+/** Standard JRA 8-bracket mapping by field size N. */
+function defaultWakubans(horseNumbers) {
+  const sorted = [...horseNumbers].sort((a, b) => a - b);
+  const n = sorted.length;
+  const map = {};
+  if (n <= 8) {
+    sorted.forEach((h, i) => {
+      map[h] = i + 1;
+    });
+    return map;
+  }
+  const counts = Array(8).fill(1);
+  let extra = n - 8;
+  for (let b = 7; b >= 0 && extra > 0; b--) {
+    counts[b] += 1;
+    extra -= 1;
+  }
+  for (let b = 7; b >= 0 && extra > 0; b--) {
+    counts[b] += 1;
+    extra -= 1;
+  }
+  let idx = 0;
+  for (let b = 0; b < 8; b++) {
+    for (let k = 0; k < counts[b] && idx < n; k++) {
+      map[sorted[idx++]] = b + 1;
+    }
+  }
+  return map;
+}
+
+function normalizeComboKey(betType, raw) {
+  const cleaned = String(raw)
+    .trim()
+    .replace(/[→⇒＞>−–—ー―~〜]/g, "-")
+    .replace(/\s+/g, "-");
+  const nums = cleaned
+    .split("-")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => Number.parseInt(s, 10));
+  if (nums.some((x) => !Number.isInteger(x) || x <= 0)) return null;
+
+  const expectedLen =
+    betType === "tansho" || betType === "fukusho"
+      ? 1
+      : betType === "sanrenpuku" || betType === "sanrentan"
+        ? 3
+        : 2;
+  if (nums.length !== expectedLen) return null;
+
+  const ordered = UNORDERED_BETS.has(betType) ? [...nums].sort((a, b) => a - b) : nums;
+  if (betType === "wakuren") return ordered.map((x) => String(x)).join("-");
+  return ordered.map((x) => String(x).padStart(2, "0")).join("-");
+}
+
+function parseOddsRange(raw) {
+  const s = String(raw)
+    .trim()
+    .replace(/倍/g, "")
+    .replace(/,/g, "")
+    .replace(/[〜～~–—−]/g, "-");
+  const parts = s.split("-").map((x) => x.trim()).filter(Boolean);
+  if (parts.length === 1) {
+    const v = Number.parseFloat(parts[0]);
+    if (!Number.isFinite(v) || v <= 1.0) return null;
+    return [v, v];
+  }
+  if (parts.length === 2) {
+    const lo = Number.parseFloat(parts[0]);
+    const hi = Number.parseFloat(parts[1]);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 1.0) return null;
+    return [lo, Math.max(lo, hi)];
+  }
+  return null;
+}
+
+function toHalfWidth(str) {
+  return String(str || "")
+    .replace(/\u3000/g, " ")
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/．/g, ".")
+    .replace(/[－−–—―]/g, "-")
+    .replace(/[〜～~]/g, "~")
+    .replace(/[→⇒＞>]/g, ">");
+}
+
+function isOddsToken(raw) {
+  return parseOddsRange(raw) !== null;
+}
+
+function isCancelToken(raw) {
+  const s = String(raw || "").trim();
+  return /取消|除外|^-{2,}$/.test(s);
+}
+
+function mergeSplitRangeCells(cells) {
+  const out = [];
+  for (let i = 0; i < cells.length; i++) {
+    const a = cells[i].trim();
+    const b = i + 1 < cells.length ? cells[i + 1].trim() : "";
+    const c = i + 2 < cells.length ? cells[i + 2].trim() : "";
+    if (
+      /^\d+(?:\.\d+)?$/.test(a) &&
+      (b === "-" || b === "~") &&
+      /^\d+(?:\.\d+)?$/.test(c) &&
+      (a.includes(".") || c.includes(".") || b === "~")
+    ) {
+      out.push(`${a}-${c}`);
+      i += 2;
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
+
+function detectSectionHeader(normLine) {
+  // Ticket data lines have a decimal odds value or a combo+odds; pure section headers do not.
+  if (/\d+\.\d+/.test(normLine)) return null;
+  if (/\d+\s*[-~>]\s*\d+/.test(normLine)) return null;
+  const compact = normLine.replace(/\s+/g, "");
+  if (compact.includes("単勝") && compact.includes("複勝")) return "win_place";
+  if (compact.includes("三連単") || compact.includes("3連単")) return "sanrentan";
+  if (compact.includes("三連複") || compact.includes("3連複")) return "sanrenpuku";
+  if (compact.includes("馬単")) return "umatan";
+  if (compact.includes("馬連")) return "umaren";
+  if (compact.includes("ワイド")) return "wide";
+  if (compact.includes("枠連")) return "wakuren";
+  if (compact === "単勝" || compact.startsWith("単勝人気") || compact.startsWith("単勝オッズ")) return "tansho";
+  if (compact === "複勝" || compact.startsWith("複勝人気") || compact.startsWith("複勝オッズ")) return "fukusho";
+  return null;
+}
+
+function parseWinPlaceHeader(cells) {
+  const norm = cells.map((c) => c.replace(/\s+/g, ""));
+  const umabanIdx = norm.findIndex((c) => c === "馬番");
+  const winIdx = norm.findIndex((c) => c.includes("単勝"));
+  const placeIdx = norm.findIndex((c) => c.includes("複勝"));
+  if (umabanIdx < 0 || (winIdx < 0 && placeIdx < 0)) return null;
+  const wakuIdx = norm.findIndex((c) => c === "枠" || c === "枠番");
+  const nameIdx = norm.findIndex((c) => c.includes("馬名"));
+  return {
+    colCount: cells.length,
+    wakuIdx,
+    umabanIdx,
+    nameIdx,
+    winIdx,
+    placeIdx,
+  };
+}
+
+function isHorseNameToken(s) {
+  const t = String(s || "").trim();
+  if (!t || t.length < 2) return false;
+  // Exclude sex/age (牡4, 牝5, セ6), cancel/header words, pure digits, odds ranges
+  if (/^[牡牝セ騙せん]\d+$/.test(t)) return false;
+  if (/取消|除外|人気|馬番|馬名|単勝|複勝|オッズ|組合|組番|性齢|斤量|騎手/.test(t)) return false;
+  if (/^[\d.\-\s~>/:位倍()（）]+$/.test(t)) return false;
+  return /[ァ-ヶーぁ-ん一-龠A-Za-z]/.test(t);
+}
+
+function parseComboToken(raw) {
+  const s = toHalfWidth(raw).replace(/ー/g, "-").trim();
+  if (!s) return null;
+  const hasArrow = s.includes(">");
+  const cleaned = s.replace(/\s*([->])\s*/g, "-");
+  if (!/^\d{1,2}(?:-\d{1,2}){1,2}$/.test(cleaned)) return null;
+  const nums = cleaned.split("-").map((x) => Number.parseInt(x, 10));
+  if (nums.some((x) => !Number.isInteger(x) || x < 1 || x > 18)) return null;
+  if (new Set(nums).size !== nums.length) return null;
+  return { nums, hasArrow, normalized: nums.join("-") };
+}
+
+/**
+ * Parse market odds text.
+ * Supports:
+ *   - JRA official / netkeiba win & place table copy-paste (tab-separated, incl. rowspan waku,
+ *     popularity order, empty mark col, weight/jockey cols, cancel rows, split range cells)
+ *   - JRA official / netkeiba exotic popularity table copy-paste (with or without section headers)
+ *   - Manual lines like "単勝 1 3.2", "1, 3.2", "複勝 1 1.3-1.6", "馬連 1-2 6.8", "三連単 1-2-3 24.5"
+ */
+function parseMarketOdds(text) {
+  const tickets = [];
+  const winOdds = {};
+  const explicitWakubans = {};
+  const horseNames = {};
+  const horseSet = new Set();
+  const seen = new Set();
+  let currentBet = "tansho";
+  let wpHeader = null;
+  let lastWaku = null;
+
+  const addTicket = (betType, comboKey, oddsMin, oddsMax) => {
+    const id = `${betType}:${comboKey}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    tickets.push({ id, betType, combination: comboKey, oddsMin, oddsMax });
+    if (betType === "tansho") {
+      const h = Number.parseInt(comboKey, 10);
+      winOdds[h] = oddsMin;
+      horseSet.add(h);
+    } else if (betType !== "wakuren") {
+      comboKey.split("-").forEach((s) => {
+        const h = Number.parseInt(s, 10);
+        if (Number.isInteger(h) && h > 0) horseSet.add(h);
+      });
+    }
+  };
+
+  const handleWinPlaceRow = (cells, hasHeader) => {
+    let waku = null;
+    let umaban = null;
+    let name = "";
+    let winRange = null;
+    let placeRange = null;
+
+    if (hasHeader && wpHeader) {
+      const shifted =
+        wpHeader.wakuIdx >= 0 && cells.length === wpHeader.colCount - 1;
+      const idx = (orig) => {
+        if (orig < 0) return -1;
+        if (!shifted) return orig;
+        return orig > wpHeader.wakuIdx ? orig - 1 : orig === wpHeader.wakuIdx ? -1 : orig;
+      };
+      const wIdx = idx(wpHeader.wakuIdx);
+      const uIdx = idx(wpHeader.umabanIdx);
+      const nIdx = idx(wpHeader.nameIdx);
+      const winIdx = idx(wpHeader.winIdx);
+      const placeIdx = idx(wpHeader.placeIdx);
+
+      if (wIdx >= 0) {
+        const w = Number.parseInt(cells[wIdx], 10);
+        if (Number.isInteger(w) && w >= 1 && w <= 8) {
+          waku = w;
+          lastWaku = w;
+        }
+      } else if (shifted && lastWaku !== null) {
+        waku = lastWaku;
+      }
+
+      if (uIdx >= 0) {
+        const u = Number.parseInt(cells[uIdx], 10);
+        if (Number.isInteger(u) && u >= 1 && u <= 18) umaban = u;
+      }
+      if (nIdx >= 0 && cells[nIdx]) name = cells[nIdx].trim();
+      if (winIdx >= 0 && cells[winIdx] !== undefined) {
+        if (isCancelToken(cells[winIdx])) return true;
+        winRange = parseOddsRange(cells[winIdx]);
+      }
+      if (placeIdx >= 0 && cells[placeIdx] !== undefined) {
+        if (!isCancelToken(cells[placeIdx])) {
+          placeRange = parseOddsRange(cells[placeIdx]);
+        }
+      }
+      if (umaban === null || (!winRange && !placeRange)) return false;
+    } else {
+      // Headerless win/place table row heuristic: find horse name, take rightmost int 1..18 left of it,
+      // and trailing odds right of it.
+      const nameIdx = cells.findIndex((c) => isHorseNameToken(c));
+      if (nameIdx < 1) return false;
+      const rightCells = cells.slice(nameIdx + 1);
+      if (rightCells.some((c) => isCancelToken(c))) return true;
+
+      // Collect contiguous trailing valid odds cells from right side
+      const trailingOdds = [];
+      for (let i = rightCells.length - 1; i >= 0; i--) {
+        const c = rightCells[i];
+        if (!c) continue;
+        const r = parseOddsRange(c);
+        if (r) {
+          trailingOdds.unshift({ raw: c, range: r });
+          if (trailingOdds.length === 2) break;
+        } else if (trailingOdds.length > 0) {
+          break;
+        }
+      }
+      if (trailingOdds.length === 0) return false;
+      if (trailingOdds.length === 2) {
+        winRange = trailingOdds[0].range;
+        placeRange = trailingOdds[1].range;
+      } else {
+        if (trailingOdds[0].raw.includes("-") || trailingOdds[0].raw.includes("~")) {
+          placeRange = trailingOdds[0].range;
+        } else {
+          winRange = trailingOdds[0].range;
+        }
+      }
+
+      const leftInts = [];
+      for (let i = 0; i < nameIdx; i++) {
+        const t = cells[i].trim();
+        if (/^\d{1,2}$/.test(t)) {
+          const v = Number.parseInt(t, 10);
+          if (v >= 1 && v <= 18) leftInts.push(v);
+        }
+      }
+      if (leftInts.length === 0) return false;
+      umaban = leftInts[leftInts.length - 1];
+      if (leftInts.length >= 2) {
+        const maybeWaku = leftInts[leftInts.length - 2];
+        if (maybeWaku >= 1 && maybeWaku <= 8) waku = maybeWaku;
+      }
+      name = cells[nameIdx].trim();
+    }
+
+    if (waku !== null && waku >= 1 && waku <= 8) explicitWakubans[umaban] = waku;
+    if (name) horseNames[umaban] = name;
+    if (winRange) {
+      addTicket("tansho", normalizeComboKey("tansho", String(umaban)), winRange[0], winRange[1]);
+    }
+    if (placeRange) {
+      addTicket("fukusho", normalizeComboKey("fukusho", String(umaban)), placeRange[0], placeRange[1]);
+    }
+    return true;
+  };
+
+  const lines = String(text || "").split(/\r?\n/);
+  for (const rawLine of lines) {
+    const normLine = toHalfWidth(rawLine).trim();
+    if (!normLine || normLine.startsWith("#")) continue;
+
+    // Tab-separated copy-paste handling (JRA official / netkeiba)
+    if (normLine.includes("\t")) {
+      const rawCells = normLine.split("\t").map((c) => c.trim());
+      const cells = mergeSplitRangeCells(rawCells);
+
+      // 1) Win/Place table header row
+      const maybeWpHeader = parseWinPlaceHeader(cells);
+      if (maybeWpHeader) {
+        wpHeader = maybeWpHeader;
+        currentBet = "win_place";
+        lastWaku = null;
+        continue;
+      }
+
+      // 2) Exotic table header row (e.g. "人気\t組み合わせ\tオッズ")
+      const joinedNoSpace = cells.join("").replace(/\s+/g, "");
+      if (
+        joinedNoSpace.includes("人気") &&
+        (joinedNoSpace.includes("組") || joinedNoSpace.includes("オッズ")) &&
+        !/\d+\.\d+/.test(normLine)
+      ) {
+        wpHeader = null;
+        continue;
+      }
+
+      // 3) Pure section header inside tab-separated text
+      const sec = detectSectionHeader(normLine);
+      if (sec) {
+        currentBet = sec;
+        wpHeader = null;
+        lastWaku = null;
+        continue;
+      }
+
+      // 4) Exotic popularity row (combo token + odds token, ignoring leading rank & horse names)
+      let foundCombo = null;
+      let comboCellIdx = -1;
+      for (let i = 0; i < cells.length; i++) {
+        const parsedCombo = parseComboToken(cells[i]);
+        if (parsedCombo) {
+          foundCombo = parsedCombo;
+          comboCellIdx = i;
+          break;
+        }
+      }
+      if (foundCombo) {
+        let oddsRange = null;
+        let oddsRaw = "";
+        for (let i = cells.length - 1; i > comboCellIdx; i--) {
+          if (isCancelToken(cells[i])) {
+            oddsRange = null;
+            break;
+          }
+          const r = parseOddsRange(cells[i]);
+          if (r) {
+            oddsRange = r;
+            oddsRaw = cells[i];
+            break;
+          }
+        }
+        if (oddsRange) {
+          let bt = currentBet;
+          if (!bt || bt === "win_place" || bt === "tansho" || bt === "fukusho") {
+            if (foundCombo.nums.length === 3) {
+              bt = foundCombo.hasArrow ? "sanrentan" : "sanrenpuku";
+            } else if (foundCombo.nums.length === 2) {
+              bt = foundCombo.hasArrow
+                ? "umatan"
+                : oddsRaw.includes("-") || oddsRaw.includes("~")
+                  ? "wide"
+                  : "umaren";
+            }
+          }
+          const comboKey = normalizeComboKey(bt, foundCombo.normalized);
+          if (comboKey) addTicket(bt, comboKey, oddsRange[0], oddsRange[1]);
+        }
+        continue;
+      }
+
+      // 5) Win/Place table data row (with header or headerless heuristic)
+      if (wpHeader && currentBet === "win_place") {
+        if (handleWinPlaceRow(cells, true)) continue;
+      }
+      if (handleWinPlaceRow(cells, false)) continue;
+      continue;
+    }
+
+    // Non-tab lines: section headers or manual input lines
+    const sec = detectSectionHeader(normLine);
+    if (sec) {
+      currentBet = sec;
+      wpHeader = null;
+      lastWaku = null;
+      continue;
+    }
+
+    const tokens = normLine.split(/[\s,]+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+
+    // Standalone alias header like "馬連"
+    const maybeHeader = BET_ALIAS[tokens[0].toLowerCase()] || BET_ALIAS[tokens[0]];
+    if (tokens.length === 1 && maybeHeader) {
+      currentBet = maybeHeader;
+      wpHeader = null;
+      lastWaku = null;
+      continue;
+    }
+
+    let betType = currentBet === "win_place" ? "tansho" : currentBet;
+    let rest = tokens;
+    if (maybeHeader) {
+      betType = maybeHeader;
+      rest = tokens.slice(1);
+    }
+    if (rest.length < 2) continue;
+
+    const comboKey = normalizeComboKey(betType, rest[0]);
+    const range = parseOddsRange(rest[1]);
+    if (!comboKey || !range) continue;
+    addTicket(betType, comboKey, range[0], range[1]);
+  }
+
+  const horseNumbers = [...horseSet].sort((a, b) => a - b);
+  const wakubans = defaultWakubans(horseNumbers);
+  for (const h of horseNumbers) {
+    if (explicitWakubans[h]) wakubans[h] = explicitWakubans[h];
+  }
+  return {
+    horseNumbers,
+    wakubans,
+    horseNames,
+    winOdds,
+    tickets,
+  };
+}
+
+/**
+ * Parse optional custom 1st-place win probabilities ("馬番 勝率" per line).
+ * Accepts percentages (e.g. "28.5%") or decimals (e.g. "0.285").
+ * Partial overrides fill unspecified horses proportionally to market implied win probabilities.
+ */
+function parseCustomWinProbs(text, horseNumbers, winOdds = {}) {
+  const raw = String(text || "").trim();
+  if (!raw) return null;
+
+  const entries = new Map();
+  let sawPercentSign = false;
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim().replace(/　/g, " ");
+    if (!line || line.startsWith("#")) continue;
+    const tokens = line.split(/[\s,\t:]+/).filter(Boolean);
+    if (tokens.length < 2) continue;
+    const h = Number.parseInt(tokens[0], 10);
+    if (!horseNumbers.includes(h)) {
+      throw new Error(`予測勝率の馬番 ${tokens[0]} は市場オッズに存在しません。`);
+    }
+    const vStr = tokens[1];
+    if (vStr.includes("%")) sawPercentSign = true;
+    const val = Number.parseFloat(vStr.replace(/%/g, ""));
+    if (!Number.isFinite(val) || val < 0) {
+      throw new Error(`馬番 ${h} の予測勝率 "${tokens[1]}" が不正です。`);
+    }
+    entries.set(h, val);
+  }
+  if (entries.size === 0) return null;
+
+  const rawSum = [...entries.values()].reduce((a, b) => a + b, 0);
+  if (rawSum <= 0) {
+    throw new Error("予測勝率の合計が0より大きい必要があります。");
+  }
+
+  const isPercent = sawPercentSign || rawSum > 1.5;
+  const probs = {};
+
+  if (entries.size === horseNumbers.length) {
+    for (const h of horseNumbers) probs[h] = entries.get(h) / rawSum;
+    return probs;
+  }
+
+  // Partial override: scale user entries to probabilities and allocate remainder by market implied q
+  let specifiedSum = 0;
+  for (const [h, v] of entries.entries()) {
+    const p = isPercent ? v / 100 : v;
+    probs[h] = p;
+    specifiedSum += p;
+  }
+  if (specifiedSum >= 0.9999) {
+    for (const h of horseNumbers) {
+      probs[h] = entries.has(h) ? probs[h] / specifiedSum : 0;
+    }
+    return probs;
+  }
+
+  const remaining = 1.0 - specifiedSum;
+  const restHorses = horseNumbers.filter((h) => !entries.has(h));
+  const restWeights = restHorses.map((h) => (winOdds[h] > 1 ? 1.0 / winOdds[h] : 0.01));
+  const restSum = restWeights.reduce((a, b) => a + b, 0);
+  restHorses.forEach((h, i) => {
+    probs[h] = remaining * (restWeights[i] / restSum);
+  });
+  return probs;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randNormal(rng) {
+  const u1 = Math.max(1e-12, rng());
+  const u2 = rng();
+  return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+}
+
+function lookupSlippageSigma(slippageStats, horizonMin, odds) {
+  if (!slippageStats || horizonMin <= 0) return 0;
+  const tier = odds < 5.0 ? "fav_lt5" : odds < 20.0 ? "mid_5_20" : "long_20p";
+  const byTier = slippageStats.by_horizon_tier?.[String(horizonMin)];
+  if (byTier?.[tier] && byTier[tier].n >= 20) {
+    return Number(byTier[tier].sigma_log_ratio);
+  }
+  const overall = slippageStats.by_horizon_overall?.[String(horizonMin)];
+  return overall ? Number(overall.sigma_log_ratio) : 0;
+}
+
+function buildPermutations(n) {
+  const count = n * (n - 1) * (n - 2);
+  const orders = new Int16Array(count * 3);
+  let pos = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      for (let k = 0; k < n; k++) {
+        if (k === i || k === j) continue;
+        orders[pos++] = i;
+        orders[pos++] = j;
+        orders[pos++] = k;
+      }
+    }
+  }
+  return { count, orders };
+}
+
+function buildComboLookup(keys, hNums, wakus, betType, orders, permCount, placeSlots) {
+  const idMap = new Map();
+  const keyList = [];
+  const getId = (k) => {
+    let id = idMap.get(k);
+    if (id === undefined) {
+      id = keyList.length;
+      idMap.set(k, id);
+      keyList.push(k);
+    }
+    return id;
+  };
+  const pad = (x) => String(x).padStart(2, "0");
+
+  if (betType === "fukusho" || betType === "wide") {
+    const slots =
+      betType === "fukusho"
+        ? placeSlots === 3
+          ? [[0], [1], [2]]
+          : [[0], [1]]
+        : placeSlots === 3
+          ? [[0, 1], [0, 2], [1, 2]]
+          : [[0, 1]];
+    const idx = new Int32Array(permCount * slots.length);
+    for (let s = 0; s < slots.length; s++) {
+      const slot = slots[s];
+      for (let p = 0; p < permCount; p++) {
+        const base = p * 3;
+        const k =
+          slot.length === 1
+            ? pad(hNums[orders[base + slot[0]]])
+            : (() => {
+                const a = hNums[orders[base + slot[0]]];
+                const b = hNums[orders[base + slot[1]]];
+                return a <= b ? `${pad(a)}-${pad(b)}` : `${pad(b)}-${pad(a)}`;
+              })();
+        idx[s * permCount + p] = getId(k);
+      }
+    }
+    return { keys: keyList, idx, slots: slots.length };
+  }
+
+  const idx = new Int32Array(permCount);
+  for (let p = 0; p < permCount; p++) {
+    const base = p * 3;
+    const i1 = orders[base];
+    const i2 = orders[base + 1];
+    const i3 = orders[base + 2];
+    const h1 = hNums[i1];
+    const h2 = hNums[i2];
+    const h3 = hNums[i3];
+    let k;
+    if (betType === "tansho") {
+      k = pad(h1);
+    } else if (betType === "wakuren") {
+      const a = wakus[i1];
+      const b = wakus[i2];
+      k = a <= b ? `${a}-${b}` : `${b}-${a}`;
+    } else if (betType === "umaren") {
+      k = h1 <= h2 ? `${pad(h1)}-${pad(h2)}` : `${pad(h2)}-${pad(h1)}`;
+    } else if (betType === "umatan") {
+      k = `${pad(h1)}-${pad(h2)}`;
+    } else if (betType === "sanrenpuku") {
+      const arr = [h1, h2, h3].sort((a, b) => a - b);
+      k = `${pad(arr[0])}-${pad(arr[1])}-${pad(arr[2])}`;
+    } else {
+      k = `${pad(h1)}-${pad(h2)}-${pad(h3)}`;
+    }
+    idx[p] = getId(k);
+  }
+  return { keys: keyList, idx, slots: 1 };
+}
+
+/**
+ * Propagate NumPyro posterior samples (and optional T-horizon slippage noise) across bet types.
+ * When `customWinProbs` is supplied, 1st-place probabilities are fixed to `customWinProbs`
+ * and 2nd/3rd-place transitions are sampled using NumPyro's `(gamma2, gamma3)` draws.
+ */
+function predictPosterior({
+  winOdds,
+  customWinProbs = null,
+  horseNumbers,
+  wakubans,
+  posteriorSamples,
+  slippageStats = null,
+  horizonMin = 30,
+  betTypes = BET_TYPES,
+  nDraws = 160,
+  seed = 42,
+}) {
+  const n = horseNumbers.length;
+  if (n < 3) throw new Error("3頭以上の単勝オッズが必要です。");
+  const oddsArr = horseNumbers.map((h) => {
+    const o = winOdds[h];
+    if (!Number.isFinite(o) || o <= 1.0) {
+      throw new Error(`馬番 ${h} の単勝オッズが不足しています。`);
+    }
+    return o;
+  });
+
+  const wakuArr = horseNumbers.map((h) => wakubans[h] || 1);
+  const placeSlots = n >= 8 ? 3 : 2;
+  const { count: permCount, orders } = buildPermutations(n);
+  const rng = mulberry32(seed);
+
+  const nAvail = posteriorSamples.beta1.length;
+  const actualDraws = Math.min(nDraws, nAvail);
+  const drawIndices = [];
+  for (let d = 0; d < actualDraws; d++) {
+    drawIndices.push(Math.floor((d * nAvail) / actualDraws));
+  }
+
+  const sigmas =
+    !customWinProbs && horizonMin > 0 && slippageStats
+      ? oddsArr.map((o) => lookupSlippageSigma(slippageStats, horizonMin, o))
+      : null;
+
+  const fixedP1 = customWinProbs
+    ? (() => {
+        const arr = horseNumbers.map((h) => Math.max(1e-9, customWinProbs[h] ?? 0));
+        const s = arr.reduce((a, b) => a + b, 0);
+        return arr.map((v) => v / s);
+      })()
+    : null;
+  const fixedLogQ = fixedP1 ? fixedP1.map((p) => Math.log(p)) : null;
+
+  const activeBets = betTypes.filter((bt) => BET_TYPES.includes(bt));
+  const tables = {};
+  const sums = {};
+  const sumSq = {};
+  for (const bt of activeBets) {
+    tables[bt] = buildComboLookup(null, horseNumbers, wakuArr, bt, orders, permCount, placeSlots);
+    const len = tables[bt].keys.length;
+    sums[bt] = new Float64Array(len);
+    sumSq[bt] = new Float64Array(len);
+  }
+
+  const podiumAcc = new Float64Array(permCount);
+  const drawProbs = new Float64Array(permCount);
+  const w1 = new Float64Array(n);
+  const w2 = new Float64Array(n);
+  const w3 = new Float64Array(n);
+  const lq = new Float64Array(n);
+
+  for (let di = 0; di < actualDraws; di++) {
+    const sIdx = drawIndices[di];
+    const beta1 = posteriorSamples.beta1[sIdx];
+    const gamma2 = posteriorSamples.gamma2[sIdx];
+    const gamma3 = posteriorSamples.gamma3[sIdx];
+
+    if (fixedLogQ) {
+      for (let i = 0; i < n; i++) {
+        w1[i] = fixedP1[i];
+        lq[i] = fixedLogQ[i];
+      }
+    } else {
+      let invSum = 0;
+      const inv = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const o = sigmas
+          ? Math.min(1e5, Math.max(1.05, oddsArr[i] * Math.exp(randNormal(rng) * sigmas[i])))
+          : oddsArr[i];
+        const v = 1.0 / o;
+        inv[i] = v;
+        invSum += v;
+      }
+      let m1 = -Infinity;
+      for (let i = 0; i < n; i++) {
+        lq[i] = Math.log(inv[i] / invSum);
+        const z = beta1 * lq[i];
+        if (z > m1) m1 = z;
+      }
+      let s1 = 0;
+      for (let i = 0; i < n; i++) {
+        const e = Math.exp(beta1 * lq[i] - m1);
+        w1[i] = e;
+        s1 += e;
+      }
+      for (let i = 0; i < n; i++) w1[i] /= s1;
+    }
+
+    let m2 = -Infinity;
+    let m3 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const z2 = gamma2 * lq[i];
+      const z3 = gamma3 * lq[i];
+      if (z2 > m2) m2 = z2;
+      if (z3 > m3) m3 = z3;
+    }
+    let w2Sum = 0;
+    let w3Sum = 0;
+    for (let i = 0; i < n; i++) {
+      w2[i] = Math.exp(gamma2 * lq[i] - m2);
+      w3[i] = Math.exp(gamma3 * lq[i] - m3);
+      w2Sum += w2[i];
+      w3Sum += w3[i];
+    }
+
+    for (let p = 0; p < permCount; p++) {
+      const base = p * 3;
+      const i1 = orders[base];
+      const i2 = orders[base + 1];
+      const i3 = orders[base + 2];
+      const pr = w1[i1] * (w2[i2] / (w2Sum - w2[i1])) * (w3[i3] / (w3Sum - w3[i1] - w3[i2]));
+      drawProbs[p] = pr;
+      podiumAcc[p] += pr;
+    }
+
+    for (const bt of activeBets) {
+      const { keys, idx, slots } = tables[bt];
+      const vec = new Float64Array(keys.length);
+      for (let s = 0; s < slots; s++) {
+        const off = s * permCount;
+        for (let p = 0; p < permCount; p++) {
+          vec[idx[off + p]] += drawProbs[p];
+        }
+      }
+      const sArr = sums[bt];
+      const sqArr = sumSq[bt];
+      for (let k = 0; k < keys.length; k++) {
+        const v = vec[k];
+        sArr[k] += v;
+        sqArr[k] += v * v;
+      }
+    }
+  }
+
+  let podSum = 0;
+  for (let p = 0; p < permCount; p++) {
+    podiumAcc[p] /= actualDraws;
+    podSum += podiumAcc[p];
+  }
+  for (let p = 0; p < permCount; p++) podiumAcc[p] /= podSum;
+
+  const ticketStats = {};
+  for (const bt of activeBets) {
+    const keys = tables[bt].keys;
+    const sArr = sums[bt];
+    const sqArr = sumSq[bt];
+    const out = {};
+    for (let k = 0; k < keys.length; k++) {
+      const mean = sArr[k] / actualDraws;
+      const variance =
+        actualDraws > 1
+          ? Math.max(0, (sqArr[k] - actualDraws * mean * mean) / (actualDraws - 1))
+          : 0;
+      const std = Math.sqrt(variance);
+      out[keys[k]] = { mean, std, cv: mean > 1e-12 ? std / mean : 0 };
+    }
+    ticketStats[bt] = out;
+  }
+
+  const orderTuples = [];
+  for (let p = 0; p < permCount; p++) {
+    orderTuples.push([
+      horseNumbers[orders[p * 3]],
+      horseNumbers[orders[p * 3 + 1]],
+      horseNumbers[orders[p * 3 + 2]],
+    ]);
+  }
+
+  return {
+    nDraws: actualDraws,
+    mode: customWinProbs ? "custom" : "market",
+    orders: orderTuples,
+    podiumProbs: podiumAcc,
+    ticketStats,
+  };
+}
+
+function doesTicketHit(betType, combination, order, wakuMap, placeSlots = 3) {
+  const [h1, h2, h3] = order;
+  const parts = combination.split("-").map((s) => Number.parseInt(s, 10));
+  if (betType === "tansho") return h1 === parts[0];
+  if (betType === "fukusho") {
+    return h1 === parts[0] || h2 === parts[0] || (placeSlots === 3 && h3 === parts[0]);
+  }
+  if (betType === "wakuren") {
+    const w1 = wakuMap[h1] ?? -1;
+    const w2 = wakuMap[h2] ?? -2;
+    const a = w1 <= w2 ? w1 : w2;
+    const b = w1 <= w2 ? w2 : w1;
+    return a === parts[0] && b === parts[1];
+  }
+  if (betType === "umaren") {
+    const a = h1 <= h2 ? h1 : h2;
+    const b = h1 <= h2 ? h2 : h1;
+    return a === parts[0] && b === parts[1];
+  }
+  if (betType === "wide") {
+    const top0 = h1;
+    const top1 = h2;
+    const top2 = placeSlots === 3 ? h3 : -1;
+    const has = (x) => x === top0 || x === top1 || x === top2;
+    return has(parts[0]) && has(parts[1]);
+  }
+  if (betType === "umatan") return h1 === parts[0] && h2 === parts[1];
+  if (betType === "sanrenpuku") {
+    const arr = [h1, h2, h3].sort((a, b) => a - b);
+    return arr[0] === parts[0] && arr[1] === parts[1] && arr[2] === parts[2];
+  }
+  if (betType === "sanrentan") return h1 === parts[0] && h2 === parts[1] && h3 === parts[2];
+  throw new Error(`Unknown betType: ${betType}`);
+}
+
+/**
+ * Build exact hit-signature scenarios (lossless deduplication across podium orders).
+ */
+function buildScenarios(tickets, orders, podiumProbs, wakuMap, placeSlots) {
+  const map = new Map();
+  for (let w = 0; w < orders.length; w++) {
+    const ord = orders[w];
+    const pw = podiumProbs[w];
+    if (pw <= 0) continue;
+    const hits = [];
+    for (let i = 0; i < tickets.length; i++) {
+      if (doesTicketHit(tickets[i].betType, tickets[i].combination, ord, wakuMap, placeSlots)) {
+        hits.push(i);
+      }
+    }
+    const sig = hits.join(",");
+    const prev = map.get(sig);
+    if (prev) {
+      prev.prob += pw;
+    } else {
+      map.set(sig, { hits, prob: pw });
+    }
+  }
+  const scenarios = [...map.values()].sort((a, b) => b.prob - a.prob);
+  const totalP = scenarios.reduce((a, s) => a + s.prob, 0);
+  scenarios.forEach((s) => {
+    s.prob /= totalP;
+  });
+  return scenarios;
+}
+
+function evaluateMetrics(allocations, scenarios) {
+  const totalStake = allocations.reduce((a, x) => a + x.stakeYen, 0);
+  if (totalStake === 0) {
+    return {
+      totalStakeYen: 0,
+      expectedProfitYen: 0,
+      expectedRoi: 1.0,
+      hitProb: 0,
+      winReturnProb: 0,
+      bustProb: 1.0,
+      p95ProfitYen: 0,
+    };
+  }
+  const payoutByTicket = allocations.map((a) => a.stakeYen * a.oddsMin);
+  const indexMap = new Map(allocations.map((a, idx) => [a.ticketIndex, idx]));
+  const rows = [];
+  let hitProb = 0;
+  let winReturnProb = 0;
+  let expProfit = 0;
+
+  for (const sc of scenarios) {
+    let gross = 0;
+    let isHit = false;
+    for (const tIdx of sc.hits) {
+      const aIdx = indexMap.get(tIdx);
+      if (aIdx !== undefined) {
+        isHit = true;
+        gross += payoutByTicket[aIdx];
+      }
+    }
+    const profit = gross - totalStake;
+    expProfit += sc.prob * profit;
+    if (isHit) hitProb += sc.prob;
+    if (gross >= totalStake - 1e-6) winReturnProb += sc.prob;
+    rows.push({ profit, prob: sc.prob });
+  }
+
+  rows.sort((a, b) => a.profit - b.profit);
+  let cdf = 0;
+  let p95ProfitYen = rows[rows.length - 1].profit;
+  for (const r of rows) {
+    cdf += r.prob;
+    if (cdf >= 0.95) {
+      p95ProfitYen = r.profit;
+      break;
+    }
+  }
+
+  return {
+    totalStakeYen: totalStake,
+    expectedProfitYen: expProfit,
+    expectedRoi: (expProfit + totalStake) / totalStake,
+    hitProb,
+    winReturnProb,
+    bustProb: 1.0 - hitProb,
+    p95ProfitYen,
+  };
+}
+
+function reduceHitScenarios(scenarios, maxScenarios = 45) {
+  const hitting = scenarios.filter((sc) => sc.hits.length > 0);
+  return hitting.length <= maxScenarios ? hitting : hitting.slice(0, maxScenarios);
+}
+
+/**
+ * Clean 1-race MILP portfolio optimizer powered by `@ohtaman/washi` (HiGHS WASM).
+ * Objective: maximize expectedProfit - uncLambda * uncertaintyRisk - ticketPenalty * sum(selected).
+ * Constraint: probability of recovering at least totalSpend is >= minWinProb.
+ */
+async function optimizePortfolio({
+  tickets,
+  orders,
+  horseNumbers,
+  wakubans,
+  podiumProbs,
+  config,
+  washi,
+}) {
+  const t0 = performance.now();
+  const { Model, expr, sum, dot, maximize } = washi;
+
+  const budgetYen = Math.floor(Number(config.budgetYen ?? 50000));
+  const maxUnits = Math.floor(budgetYen / 100);
+  const maxStakeYen = Math.min(budgetYen, Math.floor(Number(config.maxStakeYen ?? budgetYen) / 100) * 100);
+  const maxUnitsPerTicket = Math.floor(maxStakeYen / 100);
+  const minWinProb = Math.min(1, Math.max(0, Number(config.minWinProb ?? 0.5)));
+  const uncLambda = Math.max(0, Number(config.uncLambda ?? 0.3));
+  const ticketPenalty = Math.max(0, Number(config.ticketPenalty ?? 100));
+  const spendAll = Boolean(config.spendAll ?? true);
+  const winMode = config.winMode ?? "principal"; // "principal" | "any_hit"
+  const relaxUnits = Boolean(config.relaxUnits ?? false);
+  const maxCandidates = Number(config.maxCandidates ?? 40);
+  const maxScenarios = Number(config.maxScenarios ?? 45);
+
+  if (maxUnits <= 0 || maxUnitsPerTicket <= 0 || tickets.length === 0) {
+    return {
+      feasible: false,
+      status: "InvalidInput",
+      reason: "予算と1点上限は100円以上、候補買い目は1点以上必要です。",
+      solveTimeMs: performance.now() - t0,
+      allocations: [],
+      metrics: null,
+    };
+  }
+
+  let active = tickets.filter((t) => t.oddsMin > 1.0 && t.probMean > 0);
+  if (active.length > maxCandidates) {
+    active = [...active]
+      .sort((a, b) => b.probMean * b.oddsMin - a.probMean * a.oddsMin)
+      .slice(0, maxCandidates);
+  }
+  if (spendAll && active.length * maxUnitsPerTicket < maxUnits) {
+    return {
+      feasible: false,
+      status: "Infeasible",
+      reason: "予算を使い切る設定ですが、候補数 × 1点上限が予算に届きません。",
+      solveTimeMs: performance.now() - t0,
+      allocations: [],
+      metrics: null,
+    };
+  }
+
+  const ticketById = Object.fromEntries(active.map((t) => [t.id, t]));
+  const ticketIds = active.map((t) => t.id);
+
+  const placeSlots = horseNumbers.length >= 8 ? 3 : 2;
+  const allScenarios = buildScenarios(active, orders, podiumProbs, wakubans, placeSlots);
+  const hitScenarios = reduceHitScenarios(allScenarios, maxScenarios).map((sc, idx) => ({
+    id: `sc_${idx}`,
+    prob: sc.prob,
+    hitIds: sc.hits.map((i) => ticketIds[i]),
+  }));
+
+  const maxAchievableProb = hitScenarios.reduce((a, sc) => a + sc.prob, 0);
+  if (minWinProb > maxAchievableProb + 1e-9) {
+    return {
+      feasible: false,
+      status: "Infeasible",
+      reason: "指定した元本回収確率が高すぎるため、候補買い目の範囲では満たせません。確率を下げるか買い目を増やしてください。",
+      solveTimeMs: performance.now() - t0,
+      allocations: [],
+      metrics: null,
+    };
+  }
+
+  // --- 決定変数の定義 ---
+  const m = new Model("ArimaPortfolio", { sense: "Maximize" });
+
+  // 購入口数（1口 = 100円の整数）、選択フラグ、シナリオごとの達成フラグ
+  const units = relaxUnits
+    ? m.continuous(ticketIds, { lb: 0, ub: maxUnitsPerTicket, prefix: "n" })
+    : m.integer(ticketIds, { lb: 0, ub: maxUnitsPerTicket, prefix: "n" });
+  const selected = m.binary(ticketIds, { prefix: "y" });
+  const hitIdsAll = hitScenarios.map((sc) => sc.id);
+  const won = m.binary(hitIdsAll, { prefix: "won" });
+
+  const totalSpend = expr`100 * ${sum(units)}`;
+
+  // --- 予算制約と選択フラグの紐づけ ---
+  m.constraint(
+    spendAll ? expr`${totalSpend} == ${maxUnits * 100}` : expr`${totalSpend} <= ${maxUnits * 100}`,
+    "budget",
+  );
+  for (const id of ticketIds) {
+    m.constraint(expr`${units[id]} <= ${maxUnitsPerTicket} * ${selected[id]}`, `ub_${id}`);
+    m.constraint(expr`${selected[id]} <= ${units[id]}`, `lb_${id}`);
+  }
+
+  // --- 着順シナリオごとの達成判定（同時的中を合算） ---
+  for (const sc of hitScenarios) {
+    if (winMode === "any_hit") {
+      // 素朴な定義: 1点でも当たれば的中扱い（100円ダミー買いの余地がある）
+      m.constraint(expr`${won[sc.id]} <= ${sum(sc.hitIds.map((id) => selected[id]))}`, `hit_${sc.id}`);
+    } else {
+      // 元本以上回収: won[sc.id] = 1 のときだけ「払戻 >= 投資総額」を課す（Big-M は自動導出）
+      const payout = expr`${dot(
+        Object.fromEntries(sc.hitIds.map((id) => [id, 100 * ticketById[id].oddsMin])),
+        Object.fromEntries(sc.hitIds.map((id) => [id, units[id]])),
+      )}`;
+      m.indicator(won[sc.id], expr`${payout} >= ${totalSpend}`, { name: `win_${sc.id}` });
+    }
+  }
+  const winProbWeights = Object.fromEntries(hitScenarios.map((sc) => [sc.id, sc.prob]));
+  m.constraint(expr`${dot(winProbWeights, won)} >= ${minWinProb}`, "min_win_prob");
+
+  // --- 目的関数: 期待利益 − 推定ブレ幅の割引 − 点数ペナルティ ---
+  const expectedProfitPerUnit = Object.fromEntries(
+    ticketIds.map((id) => [id, 100 * (ticketById[id].oddsMin * ticketById[id].probMean - 1)]),
+  );
+  const uncertaintyPerUnit = Object.fromEntries(
+    ticketIds.map((id) => [id, 100 * ticketById[id].oddsMin * ticketById[id].probStd]),
+  );
+  const expectedProfit = expr`${dot(expectedProfitPerUnit, units)}`;
+  const uncertaintyRisk = expr`${dot(uncertaintyPerUnit, units)}`;
+  m.objective(
+    maximize(expr`${expectedProfit} - ${uncLambda} * ${uncertaintyRisk} - ${ticketPenalty} * ${sum(selected)}`),
+  );
+
+  const status = await m.solve();
+  const solveTimeMs = performance.now() - t0;
+
+  if (!m.hasPrimalSolution) {
+    return {
+      feasible: false,
+      status,
+      reason: "条件を満たす買い目の組み合わせが見つかりませんでした。最低元本回収確率や1点上限を見直してください。",
+      solveTimeMs,
+      allocations: [],
+      metrics: null,
+    };
+  }
+
+  const allocations = [];
+  for (let i = 0; i < ticketIds.length; i++) {
+    const id = ticketIds[i];
+    const rawCount = units[id].value ?? 0;
+    const count = relaxUnits ? rawCount : Math.round(rawCount);
+    if (count > 1e-6) {
+      const t = ticketById[id];
+      allocations.push({
+        ticketIndex: i,
+        betType: t.betType,
+        betLabel: BET_LABEL_JP[t.betType] || t.betType,
+        combination: t.combination,
+        oddsMin: t.oddsMin,
+        oddsMax: t.oddsMax,
+        probMean: t.probMean,
+        probStd: t.probStd,
+        ev: t.oddsMin * t.probMean,
+        units: count,
+        stakeYen: count * 100,
+      });
+    }
+  }
+  allocations.sort((a, b) => b.stakeYen - a.stakeYen || b.ev - a.ev);
+
+  const metrics = evaluateMetrics(allocations, allScenarios);
+  return {
+    feasible: true,
+    status,
+    solveTimeMs,
+    scenarioCount: hitScenarios.length,
+    allocations,
+    metrics,
+  };
+}
+
+
+    const $ = (id) => document.getElementById(id);
+    const fmtYen = (n) => `${Math.round(n).toLocaleString("ja-JP")}円`;
+    const fmtPct = (x) => `${(x * 100).toFixed(1)}%`;
+    const escHtml = (s) =>
+      String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+    function updateParseStatus() {
+      const raw = $("oddsInput").value.trim();
+      const el = $("parseStatus");
+      if (!raw) {
+        el.textContent = "";
+        return;
+      }
+      try {
+        const parsed = parseMarketOdds(raw);
+        if (parsed.horseNumbers.length === 0 && parsed.tickets.length === 0) {
+          el.textContent = "読込済: 0件（形式を確認してください）";
+          return;
+        }
+        const counts = {};
+        for (const t of parsed.tickets) {
+          counts[t.betType] = (counts[t.betType] || 0) + 1;
+        }
+        const parts = BET_TYPES.filter((bt) => counts[bt]).map((bt) => `${BET_LABEL_JP[bt]}${counts[bt]}`);
+        const winCount = Object.keys(parsed.winOdds).length;
+        el.textContent = `読込済: ${winCount}頭（${parts.join("・")}）`;
+      } catch {
+        el.textContent = "";
+      }
+    }
+
+    $("oddsInput").addEventListener("input", updateParseStatus);
+    $("loadDemoBtn").addEventListener("click", () => {
+      $("oddsInput").value = DEMO_ODDS;
+      updateParseStatus();
+    });
+
+    function showError(msg) {
+      $("resultCard").classList.remove("hidden");
+      $("errorBox").textContent = msg;
+      $("errorBox").classList.remove("hidden");
+      $("summaryBox").classList.add("hidden");
+      $("tableWrap").classList.add("hidden");
+    }
+
+    $("solveBtn").addEventListener("click", async () => {
+      const btn = $("solveBtn");
+      btn.disabled = true;
+      btn.textContent = "計算中...";
+      try {
+        const parsed = parseMarketOdds($("oddsInput").value);
+        if (parsed.horseNumbers.length < 3 || parsed.tickets.length === 0) {
+          throw new Error("3頭以上の単勝オッズと買い目を入力してください。");
+        }
+        const customWinProbs = parseCustomWinProbs(
+          $("customProbInput").value,
+          parsed.horseNumbers,
+          parsed.winOdds,
+        );
+        const horizonMin = Number($("horizonSelect").value);
+        const activeBetTypes = [...new Set(parsed.tickets.map((t) => t.betType))];
+
+        const pred = predictPosterior({
+          winOdds: parsed.winOdds,
+          customWinProbs,
+          horseNumbers: parsed.horseNumbers,
+          wakubans: parsed.wakubans,
+          posteriorSamples: POSTERIOR_SAMPLES,
+          slippageStats: SLIPPAGE_STATS,
+          horizonMin,
+          betTypes: activeBetTypes,
+          nDraws: 160,
+          seed: 42,
+        });
+
+        const tickets = parsed.tickets
+          .map((t) => {
+            const st = pred.ticketStats[t.betType]?.[t.combination];
+            if (!st) return null;
+            return { ...t, probMean: st.mean, probStd: st.std };
+          })
+          .filter(Boolean);
+
+        const res = await optimizePortfolio({
+          tickets,
+          orders: pred.orders,
+          horseNumbers: parsed.horseNumbers,
+          wakubans: parsed.wakubans,
+          podiumProbs: pred.podiumProbs,
+          config: {
+            budgetYen: Number($("budgetInput").value),
+            maxStakeYen: Number($("maxStakeInput").value),
+            minWinProb: Number($("minWinProbInput").value) / 100,
+            uncLambda: Number($("uncLambdaInput").value),
+            ticketPenalty: Number($("ticketPenaltyInput").value),
+            spendAll: $("spendAllCheck").checked,
+            winMode: "principal",
+          },
+          washi,
+        });
+
+        if (!res.feasible) {
+          showError(res.reason || `解が見つかりませんでした（${res.status}）`);
+          return;
+        }
+
+        const m = res.metrics;
+        $("resultCard").classList.remove("hidden");
+        $("errorBox").classList.add("hidden");
+        $("summaryBox").classList.remove("hidden");
+        $("tableWrap").classList.remove("hidden");
+
+        $("summaryBox").innerHTML = [
+          `<span>合計投資: <strong>${fmtYen(m.totalStakeYen)}</strong></span>`,
+          `<span>元本回収確率: <strong>${fmtPct(m.winReturnProb)}</strong></span>`,
+          `<span>的中率: <strong>${fmtPct(m.hitProb)}</strong></span>`,
+          `<span>期待回収率: <strong>${fmtPct(m.expectedRoi)}</strong></span>`,
+          `<span>計算時間: <strong>${Math.round(res.solveTimeMs)} ms</strong></span>`,
+        ].join("");
+
+        $("resultBody").innerHTML = res.allocations
+          .map((a) => {
+            const oddsLabel =
+              a.oddsMax > a.oddsMin
+                ? `${a.oddsMin.toFixed(1)}-${a.oddsMax.toFixed(1)}`
+                : a.oddsMin.toFixed(1);
+            let comboLabel = escHtml(a.combination);
+            if (a.betType === "tansho" || a.betType === "fukusho") {
+              const hNum = Number.parseInt(a.combination, 10);
+              const hName = parsed.horseNames?.[hNum];
+              if (hName) comboLabel = `${escHtml(a.combination)} ${escHtml(hName)}`;
+            }
+            return `<tr>
+              <td>${escHtml(a.betLabel)}</td>
+              <td>${comboLabel}</td>
+              <td>${oddsLabel}</td>
+              <td>${fmtPct(a.probMean)}</td>
+              <td>${a.ev.toFixed(2)}</td>
+              <td><strong>${fmtYen(a.stakeYen)}</strong></td>
+            </tr>`;
+          })
+          .join("");
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "最適化する";
+      }
+    });
+  </script>
+</body>
+</html>
