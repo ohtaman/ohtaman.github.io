@@ -181,6 +181,25 @@
       font-weight: 600;
       font-size: 12px;
     }
+    details.advanced {
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      margin: 4px 0 12px;
+    }
+    details.advanced summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 10px;
+      user-select: none;
+    }
+    .meta-note {
+      margin: 0 0 10px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
     footer {
       margin-top: 16px;
       color: var(--muted);
@@ -251,6 +270,36 @@
           <p class="help">大きいほど、買う通り数が少なくシンプルに絞られる。</p>
         </div>
       </div>
+      <details class="advanced">
+        <summary>詳細設定（候補数・シナリオ数・ソルバー制限）</summary>
+        <div class="grid">
+          <div class="field">
+            <label for="maxCandidatesInput">候補買い目の上限（0で無制限）</label>
+            <input id="maxCandidatesInput" type="number" min="0" step="16" value="128" />
+            <p class="help">入力がこの件数を超える場合のみ上位を抽出。0で全件そのまま計算（多すぎると重くなります）。</p>
+          </div>
+          <div class="field">
+            <label for="maxScenariosInput">着順シナリオの上限（0で無制限）</label>
+            <input id="maxScenariosInput" type="number" min="0" step="16" value="256" />
+            <p class="help">的中パターンがこの件数を超える場合のみテールを保守的に統合。0で全シナリオ厳密計算。</p>
+          </div>
+          <div class="field">
+            <label for="nDrawsInput">MCMCサンプル数（1〜400）</label>
+            <input id="nDrawsInput" type="number" min="10" max="400" step="10" value="160" />
+            <p class="help">確率の推定・ばらつき計算に使う事後ドロー数（埋め込み上限400）。</p>
+          </div>
+          <div class="field">
+            <label for="timeLimitInput">計算時間上限（秒、0で無制限）</label>
+            <input id="timeLimitInput" type="number" min="0" step="5" value="0" />
+            <p class="help">ソルバーの打ち切り時間（既定0＝無制限）。秒数を指定すると到達時にその時点の最良解を表示。</p>
+          </div>
+          <div class="field">
+            <label for="relativeGapInput">最適性ギャップ（%、0で厳密）</label>
+            <input id="relativeGapInput" type="number" min="0" max="10" step="0.1" value="0.5" />
+            <p class="help">理論最適値との差がこの%以内で終了。0にすると厳密最適まで探索。</p>
+          </div>
+        </div>
+      </details>
       <div class="checks">
         <label><input type="checkbox" id="spendAllCheck" checked /> 予算を使い切る</label>
         <span class="hint" style="margin:0;">（市場オッズ基準では期待値が負になりやすいため通常はON）</span>
@@ -261,6 +310,7 @@
     <section class="card hidden" id="resultCard">
       <div id="errorBox" class="error hidden"></div>
       <div id="summaryBox" class="summary hidden"></div>
+      <p id="solveMeta" class="meta-note hidden"></p>
       <div class="table-wrap" id="tableWrap">
         <table>
           <thead>
@@ -1314,9 +1364,120 @@ function evaluateMetrics(allocations, scenarios) {
   };
 }
 
-function reduceHitScenarios(scenarios, maxScenarios = 45) {
+function selectCandidateTickets(
+  tickets,
+  { maxCandidates = 128, uncLambda = 0.3, budgetYen = 50000, maxStakeYen = 20000 },
+) {
+  const valid = tickets.filter((t) => t.oddsMin > 1.0 && t.probMean > 0);
+  if (!Number.isFinite(maxCandidates) || maxCandidates <= 0 || valid.length <= maxCandidates) {
+    return valid;
+  }
+
+  const adjProfit = (t) => t.oddsMin * (t.probMean - uncLambda * t.probStd) - 1;
+  const minSoloOdds = budgetYen / Math.max(100, maxStakeYen);
+  const chosen = new Map();
+  const add = (t, cap = maxCandidates) => {
+    if (t && !chosen.has(t.id) && chosen.size < cap) chosen.set(t.id, t);
+  };
+
+  const byProb = [...valid].sort((a, b) => b.probMean - a.probMean);
+  const soloByProb = byProb.filter((t) => t.oddsMin >= minSoloOdds - 1e-9);
+
+  // (a) Solo-capable high-probability coverage tickets, stratified over coverage bet types
+  const quotas = { tansho: 8, fukusho: 6, wakuren: 4, wide: 4 };
+  const soloCap = Math.ceil(maxCandidates * 0.5);
+  for (const bt of ["tansho", "fukusho", "wakuren", "wide"]) {
+    const sub = soloByProb.filter((t) => t.betType === bt);
+    for (const t of sub.slice(0, quotas[bt])) add(t, soloCap);
+  }
+
+  // (b) Top overall tickets by probMean (includes lower-odds fukusho for multi-hit synergies)
+  const probCap = Math.ceil(maxCandidates * 0.6);
+  for (const t of byProb) add(t, probCap);
+
+  // (c) Top 3 risk-adjusted value tickets per present bet type
+  for (const bt of BET_TYPES) {
+    const sub = valid
+      .filter((t) => t.betType === bt)
+      .sort((a, b) => adjProfit(b) - adjProfit(a));
+    for (const t of sub.slice(0, 3)) add(t, maxCandidates);
+  }
+
+  // (d) Fill remaining slots by risk-adjusted expected profit across all valid tickets
+  for (const t of [...valid].sort((a, b) => adjProfit(b) - adjProfit(a))) {
+    add(t, maxCandidates);
+  }
+  return [...chosen.values()];
+}
+
+function compressHitScenarios(
+  active,
+  scenarios,
+  { maxScenarios = 256, budgetYen = 50000, maxStakeYen = 20000 },
+) {
   const hitting = scenarios.filter((sc) => sc.hits.length > 0);
-  return hitting.length <= maxScenarios ? hitting : hitting.slice(0, maxScenarios);
+  if (!Number.isFinite(maxScenarios) || maxScenarios <= 0 || hitting.length <= maxScenarios) {
+    return hitting;
+  }
+
+  const minSoloOdds = budgetYen / Math.max(100, maxStakeYen);
+  const coreSet = new Set();
+
+  const soloTansho = active
+    .map((t, i) => ({ t, i }))
+    .filter((x) => x.t.betType === "tansho" && x.t.oddsMin >= minSoloOdds - 1e-9)
+    .sort((a, b) => b.t.probMean - a.t.probMean)
+    .slice(0, 6);
+  for (const x of soloTansho) coreSet.add(x.i);
+
+  const soloOther = active
+    .map((t, i) => ({ t, i }))
+    .filter((x) => x.t.betType !== "tansho" && x.t.oddsMin >= minSoloOdds - 1e-9)
+    .sort((a, b) => b.t.probMean - a.t.probMean)
+    .slice(0, 3);
+  for (const x of soloOther) coreSet.add(x.i);
+
+  if (coreSet.size < 4) {
+    const topAll = active
+      .map((t, i) => ({ t, i }))
+      .sort((a, b) => b.t.probMean - a.t.probMean)
+      .slice(0, 5);
+    for (const x of topAll) coreSet.add(x.i);
+  }
+
+  const headCount = Math.floor(maxScenarios * 0.4);
+  const head = hitting.slice(0, headCount);
+  const tail = hitting.slice(headCount);
+
+  const buckets = new Map();
+  for (const sc of tail) {
+    let proj = sc.hits.filter((i) => coreSet.has(i));
+    if (proj.length === 0) {
+      let best = sc.hits[0];
+      for (const i of sc.hits) {
+        if (active[i].probMean > active[best].probMean) best = i;
+      }
+      proj = [best];
+    }
+    const key = proj.join(",");
+    const prev = buckets.get(key);
+    if (prev) {
+      prev.prob += sc.prob;
+      const set = new Set(sc.hits);
+      prev.hits = prev.hits.filter((i) => set.has(i));
+    } else {
+      buckets.set(key, { hits: [...sc.hits], prob: sc.prob });
+    }
+  }
+
+  let mergedTail = [...buckets.values()]
+    .filter((b) => b.hits.length > 0)
+    .sort((a, b) => b.prob - a.prob);
+  const tailBudget = Math.max(20, maxScenarios - head.length);
+  if (mergedTail.length > tailBudget) {
+    mergedTail = mergedTail.slice(0, tailBudget);
+  }
+  return [...head, ...mergedTail];
 }
 
 /**
@@ -1346,8 +1507,17 @@ async function optimizePortfolio({
   const spendAll = Boolean(config.spendAll ?? true);
   const winMode = config.winMode ?? "principal"; // "principal" | "any_hit"
   const relaxUnits = Boolean(config.relaxUnits ?? false);
-  const maxCandidates = Number(config.maxCandidates ?? 40);
-  const maxScenarios = Number(config.maxScenarios ?? 45);
+  const rawMaxCand = config.maxCandidates ?? 128;
+  const maxCandidates =
+    rawMaxCand === null || Number(rawMaxCand) <= 0 ? Infinity : Number(rawMaxCand);
+  const rawMaxSc = config.maxScenarios ?? 256;
+  const maxScenarios =
+    rawMaxSc === null || Number(rawMaxSc) <= 0 ? Infinity : Number(rawMaxSc);
+  const rawTimeLimit = config.timeLimitSec ?? 0;
+  const timeLimitSec =
+    rawTimeLimit === null || Number(rawTimeLimit) <= 0 ? 0 : Number(rawTimeLimit);
+  const rawRelGap = config.relativeGap ?? 0.005;
+  const relativeGap = Math.max(0, Number(rawRelGap));
 
   if (maxUnits <= 0 || maxUnitsPerTicket <= 0 || tickets.length === 0) {
     return {
@@ -1355,23 +1525,32 @@ async function optimizePortfolio({
       status: "InvalidInput",
       reason: "予算と1点上限は100円以上、候補買い目は1点以上必要です。",
       solveTimeMs: performance.now() - t0,
+      inputTicketCount: 0,
+      candidateCount: 0,
+      exactScenarioCount: 0,
+      scenarioCount: 0,
       allocations: [],
       metrics: null,
     };
   }
 
-  let active = tickets.filter((t) => t.oddsMin > 1.0 && t.probMean > 0);
-  if (active.length > maxCandidates) {
-    active = [...active]
-      .sort((a, b) => b.probMean * b.oddsMin - a.probMean * a.oddsMin)
-      .slice(0, maxCandidates);
-  }
+  const inputTicketCount = tickets.filter((t) => t.oddsMin > 1.0 && t.probMean > 0).length;
+  const active = selectCandidateTickets(tickets, {
+    maxCandidates,
+    uncLambda,
+    budgetYen,
+    maxStakeYen,
+  });
   if (spendAll && active.length * maxUnitsPerTicket < maxUnits) {
     return {
       feasible: false,
       status: "Infeasible",
       reason: "予算を使い切る設定ですが、候補数 × 1点上限が予算に届きません。",
       solveTimeMs: performance.now() - t0,
+      inputTicketCount,
+      candidateCount: active.length,
+      exactScenarioCount: 0,
+      scenarioCount: 0,
       allocations: [],
       metrics: null,
     };
@@ -1382,7 +1561,12 @@ async function optimizePortfolio({
 
   const placeSlots = horseNumbers.length >= 8 ? 3 : 2;
   const allScenarios = buildScenarios(active, orders, podiumProbs, wakubans, placeSlots);
-  const hitScenarios = reduceHitScenarios(allScenarios, maxScenarios).map((sc, idx) => ({
+  const exactScenarioCount = allScenarios.filter((sc) => sc.hits.length > 0).length;
+  const hitScenarios = compressHitScenarios(active, allScenarios, {
+    maxScenarios,
+    budgetYen,
+    maxStakeYen,
+  }).map((sc, idx) => ({
     id: `sc_${idx}`,
     prob: sc.prob,
     hitIds: sc.hits.map((i) => ticketIds[i]),
@@ -1395,6 +1579,10 @@ async function optimizePortfolio({
       status: "Infeasible",
       reason: "指定した元本回収確率が高すぎるため、候補買い目の範囲では満たせません。確率を下げるか買い目を増やしてください。",
       solveTimeMs: performance.now() - t0,
+      inputTicketCount,
+      candidateCount: active.length,
+      exactScenarioCount,
+      scenarioCount: hitScenarios.length,
       allocations: [],
       metrics: null,
     };
@@ -1453,7 +1641,9 @@ async function optimizePortfolio({
     maximize(expr`${expectedProfit} - ${uncLambda} * ${uncertaintyRisk} - ${ticketPenalty} * ${sum(selected)}`),
   );
 
-  const status = await m.solve();
+  const solveOptions = { relativeGap };
+  if (timeLimitSec > 0) solveOptions.timeLimit = timeLimitSec;
+  const status = await m.solve(solveOptions);
   const solveTimeMs = performance.now() - t0;
 
   if (!m.hasPrimalSolution) {
@@ -1462,6 +1652,10 @@ async function optimizePortfolio({
       status,
       reason: "条件を満たす買い目の組み合わせが見つかりませんでした。最低元本回収確率や1点上限を見直してください。",
       solveTimeMs,
+      inputTicketCount,
+      candidateCount: active.length,
+      exactScenarioCount,
+      scenarioCount: hitScenarios.length,
       allocations: [],
       metrics: null,
     };
@@ -1496,6 +1690,9 @@ async function optimizePortfolio({
     feasible: true,
     status,
     solveTimeMs,
+    inputTicketCount,
+    candidateCount: active.length,
+    exactScenarioCount,
     scenarioCount: hitScenarios.length,
     allocations,
     metrics,
@@ -1545,6 +1742,7 @@ async function optimizePortfolio({
       $("errorBox").textContent = msg;
       $("errorBox").classList.remove("hidden");
       $("summaryBox").classList.add("hidden");
+      $("solveMeta").classList.add("hidden");
       $("tableWrap").classList.add("hidden");
     }
 
@@ -1565,6 +1763,18 @@ async function optimizePortfolio({
         const horizonMin = Number($("horizonSelect").value);
         const activeBetTypes = [...new Set(parsed.tickets.map((t) => t.betType))];
 
+        const readNonNeg = (id, fallback) => {
+          const raw = $(id).value.trim();
+          if (raw === "") return fallback;
+          const v = Number(raw);
+          return Number.isFinite(v) && v >= 0 ? v : fallback;
+        };
+        const nDraws = Math.min(400, Math.max(1, Math.floor(readNonNeg("nDrawsInput", 160))));
+        const maxCandidates = Math.floor(readNonNeg("maxCandidatesInput", 128));
+        const maxScenarios = Math.floor(readNonNeg("maxScenariosInput", 256));
+        const timeLimitSec = readNonNeg("timeLimitInput", 0);
+        const relativeGap = readNonNeg("relativeGapInput", 0.5) / 100;
+
         const pred = predictPosterior({
           winOdds: parsed.winOdds,
           customWinProbs,
@@ -1574,7 +1784,7 @@ async function optimizePortfolio({
           slippageStats: SLIPPAGE_STATS,
           horizonMin,
           betTypes: activeBetTypes,
-          nDraws: 160,
+          nDraws,
           seed: 42,
         });
 
@@ -1600,6 +1810,10 @@ async function optimizePortfolio({
             ticketPenalty: Number($("ticketPenaltyInput").value),
             spendAll: $("spendAllCheck").checked,
             winMode: "principal",
+            maxCandidates,
+            maxScenarios,
+            timeLimitSec,
+            relativeGap,
           },
           washi,
         });
@@ -1613,6 +1827,7 @@ async function optimizePortfolio({
         $("resultCard").classList.remove("hidden");
         $("errorBox").classList.add("hidden");
         $("summaryBox").classList.remove("hidden");
+        $("solveMeta").classList.remove("hidden");
         $("tableWrap").classList.remove("hidden");
 
         $("summaryBox").innerHTML = [
@@ -1622,6 +1837,8 @@ async function optimizePortfolio({
           `<span>期待回収率: <strong>${fmtPct(m.expectedRoi)}</strong></span>`,
           `<span>計算時間: <strong>${Math.round(res.solveTimeMs)} ms</strong></span>`,
         ].join("");
+        const statusLabel = res.status === "TimeLimit" ? "時間上限到達（最良解）" : res.status;
+        $("solveMeta").textContent = `計算条件: 候補 ${res.candidateCount.toLocaleString("ja-JP")} / ${res.inputTicketCount.toLocaleString("ja-JP")}通り・シナリオ ${res.scenarioCount.toLocaleString("ja-JP")} / ${res.exactScenarioCount.toLocaleString("ja-JP")}件・状態: ${statusLabel}`;
 
         $("resultBody").innerHTML = res.allocations
           .map((a) => {
